@@ -56,6 +56,48 @@ function postRefFromHref(href: string): IgPostRef | null {
   };
 }
 
+interface EmbedMedia {
+  shortcode?: string;
+  __typename?: string;
+  is_video?: boolean;
+  taken_at_timestamp?: number;
+  owner?: { username?: string };
+}
+
+/** Parse only top-level posts from Instagram's public profile embed. */
+export function parseProfileEmbed(html: string, username: string, limit = 20): IgPostRef[] {
+  for (const match of html.matchAll(/"contextJSON"\s*:\s*("(?:\\.|[^"\\])*")/g)) {
+    let context;
+    try {
+      context = JSON.parse(JSON.parse(match[1]))?.context;
+    } catch {
+      continue;
+    }
+    if (context?.username?.toLowerCase() !== username.toLowerCase() ||
+        !Array.isArray(context.graphql_media)) continue;
+
+    const posts: Array<{ ref: IgPostRef; timestamp: number }> = [];
+    const seen = new Set<string>();
+    for (const entry of context.graphql_media) {
+      const node: EmbedMedia | undefined = entry?.shortcode_media;
+      const code = node?.shortcode;
+      if (!node || typeof code !== 'string' || !/^[A-Za-z0-9_-]+$/.test(code) ||
+          node.owner?.username?.toLowerCase() !== username.toLowerCase() || seen.has(code)) continue;
+      if (!['GraphImage', 'GraphVideo', 'GraphSidecar'].includes(node.__typename ?? '')) continue;
+      if (!Number.isFinite(node.taken_at_timestamp) || (node.taken_at_timestamp ?? 0) <= 0) continue;
+      seen.add(code);
+      const kind = node.__typename === 'GraphVideo' ? 'reel' : 'p';
+      posts.push({
+        ref: { ig_id: code, permalink: `https://www.instagram.com/${kind}/${code}/` },
+        timestamp: node.taken_at_timestamp!,
+      });
+    }
+    if (posts.length) return posts.sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, limit).map(({ ref }) => ref);
+  }
+  throw new Error(`Instagram profile embed contained no valid posts for ${username}`);
+}
+
 /**
  * Public Instagram reader.
  *
@@ -94,6 +136,22 @@ export class InstagramClient {
   }
 
   async fetchUserPostRefs(targetUsername: string, limit = 20): Promise<IgPostRef[]> {
+    if (!/^[A-Za-z0-9._]+$/.test(targetUsername)) throw new Error('invalid Instagram username');
+    try {
+      return await this.fetchProfileGrid(targetUsername, limit);
+    } catch (gridError) {
+      console.warn(`[instagram] profile grid unavailable: ${(gridError as Error).message}; trying public embed`);
+      const response = await this.warpFetch(`https://www.instagram.com/${targetUsername}/embed/`, {
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) throw new Error(`Instagram profile embed HTTP ${response.status}`);
+      const refs = parseProfileEmbed(await response.text(), targetUsername, limit);
+      console.log(`[instagram] public embed discovered ${refs.length} posts for ${targetUsername}`);
+      return refs;
+    }
+  }
+
+  private async fetchProfileGrid(targetUsername: string, limit: number): Promise<IgPostRef[]> {
     if (!this.browser) throw new Error('not started - call login() first');
 
     const context = await this.browser.newContext({

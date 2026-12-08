@@ -5,7 +5,7 @@ Node.js/TypeScript engine для Instagram → Telegram reposting. Один code
 ## Instagram flow
 
 - Публічний profile discovery: logged-out Playwright через SOCKS5 Cloudflare WARP.
-- З DOM беруться stable post/reel permalinks; логін, cookies та Instagram credentials не потрібні.
+- З DOM беруться stable post/reel permalinks; логін, cookies та Instagram credentials не потрібні. Якщо grid недоступний, fallback читає публічний profile embed (зазвичай до 6 останніх постів), перевіряє власника, сортує за датою та ігнорує дочірні елементи carousel. Це обмежене вікно, не повний архів.
 - Кожен permalink резолвиться через `@postfetch/core@0.12.x` за схемою Ultimate Media Manager: public page/mobile/embed/GraphQL fallbacks.
 - Media завантажується самим ботом через той самий WARP path і upload-иться в Telegram як bytes, тому Instagram CDN headers/short-lived URLs не перекладаються на Telegram.
 - Підтримуються single photo, reels/video та mixed photo/video carousels до Telegram media-group limit 10.
