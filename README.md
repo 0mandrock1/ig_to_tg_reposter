@@ -40,3 +40,5 @@ The `alyonapsy` instance receives `/help`/`/start` through the private `tg-help-
 ## Mandrock’s Palace instance
 
 Runtime: `/data/tg_bots/mandrockspalace`, PM2 process `mandrockspalace-reposter`. The launcher in `deploy/mandrockspalace/` reads the existing bot credential at process start; no separate token copy is stored. `IG_MIN_TAKEN_AT` (Unix seconds, inclusive) archives earlier discovered posts without automatically publishing them. The initial cutoff is the verified Reel from 2026-12-08.
+
+Palace uses Telegram Bot API Rich Messages (\`sendRichMessage\`): explicit Instagram source header, ordered inline media, original caption and native link button. Alyona retains the existing media-group format.

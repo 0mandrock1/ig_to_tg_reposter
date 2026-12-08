@@ -47,16 +47,77 @@ function telegramMedia(media: IgMedia): string | { source: Buffer; filename: str
   return media.data ? { source: media.data, filename: media.filename } : media.url;
 }
 
+export function instagramRichPayload(text: string, media: IgMedia[], permalink: string) {
+  if (!/^https:\/\/www\.instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+\/$/.test(permalink)) {
+    throw new Error('invalid Instagram source permalink');
+  }
+  const esc = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const html = [
+    '<p><b>📷 Репост з Instagram · @mandrockspalace</b></p>',
+    '<hr/>',
+    ...media.map((item, i) => item.kind === 'video'
+      ? `<video src="tg://video?id=ig_${i}"></video>`
+      : `<img src="tg://photo?id=ig_${i}"/>`),
+    ...text.trim().split(/\n\n+/).filter(Boolean).map(part => `<p>${esc(part).replace(/\n/g, '<br/>')}</p>`),
+    '<hr/>',
+    `<tg-button-row align="center"><tg-button type="url" style="primary" url="${permalink}">Оригінал в Instagram ↗</tg-button></tg-button-row>`,
+  ].join('');
+  return {
+    html,
+    media: media.map((item, i) => ({
+      id: `ig_${i}`,
+      media: { type: item.kind === 'video' ? 'video' : 'photo', media: `attach://ig_${i}` },
+    })),
+  };
+}
+
+/** Raw Bot API: installed Telegraf types predate Rich Messages. */
+export async function instagramRichRequest(token: string, channel: string, text: string,
+  media: IgMedia[], permalink: string, messageId?: number): Promise<number> {
+  if (!media.length || media.some(item => !item.data?.length)) {
+    throw new Error('Instagram rich message requires downloaded media');
+  }
+  const form = new FormData();
+  form.set('chat_id', channel);
+  form.set('rich_message', JSON.stringify(instagramRichPayload(text, media, permalink)));
+  if (messageId !== undefined) form.set('message_id', String(messageId));
+  for (const [i, item] of media.entries()) {
+    form.set(`ig_${i}`, new Blob([new Uint8Array(item.data!)], { type: item.kind === 'video' ? 'video/mp4' : 'image/jpeg' }), item.filename);
+  }
+  const method = messageId === undefined ? 'sendRichMessage' : 'editMessageText';
+  let response: Response;
+  try {
+    response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: 'POST', body: form, signal: AbortSignal.timeout(120_000),
+    });
+  } catch {
+    throw new Error(`${method} transport failed; delivery status unknown`);
+  }
+  const result = await response.json() as { ok: boolean; error_code?: number; description?: string;
+    result?: { message_id: number; rich_message?: unknown } };
+  if (!result.ok || !result.result?.message_id || !result.result.rich_message) {
+    throw new Error(`${method}: ${result.error_code ?? response.status} ${result.description ?? 'rich response missing'}`);
+  }
+  return result.result.message_id;
+}
+
 export class TelegramPublisher {
   private bot: Telegraf;
   private channel: string;
+  private token: string;
 
   constructor(botToken: string, channelUsername: string) {
     this.bot = new Telegraf(botToken);
+    this.token = botToken;
     this.channel = channelUsername.startsWith('@') ? channelUsername : `@${channelUsername}`;
   }
 
-  async publishPost(text: string, media: IgMedia[]): Promise<number[]> {
+  async publishPost(text: string, media: IgMedia[], permalink?: string): Promise<number[]> {
+    if (process.env.TG_RICH_INSTAGRAM === '1') {
+      if (!permalink) throw new Error('Instagram source permalink missing');
+      return [await instagramRichRequest(this.token, this.channel, text, media, permalink)];
+    }
     const { caption, messages } = planPostText(text, media.length > 0);
     const sentIds: number[] = [];
 

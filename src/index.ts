@@ -52,7 +52,7 @@ async function pollOnce(): Promise<void> {
           (MIN_TAKEN_AT > 0 && post.taken_at < MIN_TAKEN_AT)) {
         throw new Error('resolved post failed identity, media or cutoff validation');
       }
-      const messageIds = await tg.publishPost(post.text, post.media);
+      const messageIds = await tg.publishPost(post.text, post.media, post.permalink);
       db.insert(post);
       db.setTelegramMessageIds(post.ig_id, messageIds);
       db.markReposted(post.ig_id);
