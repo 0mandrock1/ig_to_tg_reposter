@@ -36,3 +36,7 @@ The `alyonapsy` instance is an Instagram-to-Telegram publisher. It is a media tr
 ## /help
 
 The `alyonapsy` instance receives `/help`/`/start` through the private `tg-help-listener` service. Publisher logic does not poll Telegram or handle commands; replies are owner-only and do not change repost behaviour.
+
+## Mandrock’s Palace instance
+
+Runtime: `/data/tg_bots/mandrockspalace`, PM2 process `mandrockspalace-reposter`. The launcher in `deploy/mandrockspalace/` reads the existing bot credential at process start; no separate token copy is stored. `IG_MIN_TAKEN_AT` (Unix seconds, inclusive) archives earlier discovered posts without automatically publishing them. The initial cutoff is the verified Reel from 2026-12-08.
